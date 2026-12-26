@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 156" width="640" height="156" role="img" aria-label="JACKPOT">
+  <defs>
+    <linearGradient id="ribbonGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#a83b0b"/>
+      <stop offset="45%" stop-color="#7c2808"/>
+      <stop offset="100%" stop-color="#421202"/>
+    </linearGradient>
+    <linearGradient id="ribbonGlow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff9e1b" stop-opacity="0.1"/>
+      <stop offset="25%" stop-color="#ffb830" stop-opacity="0.75"/>
+      <stop offset="50%" stop-color="#ffe57f" stop-opacity="0.9"/>
+      <stop offset="75%" stop-color="#ffb830" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#ff9e1b" stop-opacity="0.1"/>
+    </linearGradient>
+    <linearGradient id="starGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff8a8"/>
+      <stop offset="50%" stop-color="#ffd93b"/>
+      <stop offset="100%" stop-color="#f09c00"/>
+    </linearGradient>
+    <linearGradient id="gradJ" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff7a3d"/>
+      <stop offset="50%" stop-color="#ef3b1d"/>
+      <stop offset="100%" stop-color="#b8170b"/>
+    </linearGradient>
+    <linearGradient id="gradA" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffbe3b"/>
+      <stop offset="55%" stop-color="#f57c16"/>
+      <stop offset="100%" stop-color="#bd4106"/>
+    </linearGradient>
+    <linearGradient id="gradC" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff37a"/>
+      <stop offset="55%" stop-color="#f5be19"/>
+      <stop offset="100%" stop-color="#c47e04"/>
+    </linearGradient>
+    <linearGradient id="gradK" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#8bf553"/>
+      <stop offset="55%" stop-color="#28cc34"/>
+      <stop offset="100%" stop-color="#0b871e"/>
+    </linearGradient>
+    <linearGradient id="gradP" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#69efff"/>
+      <stop offset="55%" stop-color="#1cb0e6"/>
+      <stop offset="100%" stop-color="#0b67a8"/>
+    </linearGradient>
+    <linearGradient id="gradO" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#76c5ff"/>
+      <stop offset="55%" stop-color="#2875e8"/>
+      <stop offset="100%" stop-color="#123a9c"/>
+    </linearGradient>
+    <linearGradient id="gradT" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff94dc"/>
+      <stop offset="55%" stop-color="#e3459e"/>
+      <stop offset="100%" stop-color="#9e1967"/>
+    </linearGradient>
+    <filter id="dropShadow" x="-10%" y="-15%" width="120%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#000000" flood-opacity="0.65"/>
+    </filter>
+    <filter id="starGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <g id="goldStar">
+      <polygon points="0,-24 6.8,-8.2 23.8,-7.2 10.6,4.2 14.8,20.8 0,11.6 -14.8,20.8 -10.6,4.2 -23.8,-7.2 -6.8,-8.2"
+               fill="url(#starGrad)" stroke="#7a3200" stroke-width="2" stroke-linejoin="round"/>
+      <polygon points="0,-16 4.2,-5.5 14,-4.8 6.4,2.4 8.8,12 0,6.6 -8.8,12 -6.4,2.4 -14,-4.8 -4.2,-5.5"
+               fill="#fffbd1" opacity="0.55"/>
+    </g>
+  </defs>
+
+  <g filter="url(#dropShadow)">
+    <!-- Back curved fiery bronze starburst ribbon -->
+    <path d="M52,98 C82,60 116,42 162,48 L226,28 L320,38 L414,28 L478,48 C524,42 558,60 588,98
+             C566,118 524,132 472,126 C420,140 370,136 320,132 C270,136 220,140 168,126
+             C116,132 74,118 52,98 Z"
+          fill="url(#ribbonGrad)" stroke="#ffae2b" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M68,96 C100,66 138,54 184,58 C236,46 278,52 320,52 C362,52 404,46 456,58
+             C502,54 540,66 572,96 C546,114 508,122 466,118 C414,130 368,126 320,122
+             C272,126 226,130 174,118 C132,122 94,114 68,96 Z"
+          fill="none" stroke="url(#ribbonGlow)" stroke-width="2.5" opacity="0.85"/>
+
+    <!-- Left 3 gold stars -->
+    <g filter="url(#starGlow)">
+      <use href="#goldStar" transform="translate(88,36) scale(0.76) rotate(-14)"/>
+      <use href="#goldStar" transform="translate(46,74) scale(0.95) rotate(-22)"/>
+      <use href="#goldStar" transform="translate(76,120) scale(0.68) rotate(12)"/>
+    </g>
+    <!-- Right 3 gold stars -->
+    <g filter="url(#starGlow)">
+      <use href="#goldStar" transform="translate(552,36) scale(0.76) rotate(14)"/>
+      <use href="#goldStar" transform="translate(594,74) scale(0.95) rotate(22)"/>
+      <use href="#goldStar" transform="translate(564,120) scale(0.68) rotate(-12)"/>
+    </g>
+
+    <!-- 3D extruded dark-brown back letters -->
+    <g font-family="Impact, 'Arial Black', 'Franklin Gothic Heavy', sans-serif" font-weight="900" font-size="108" text-anchor="middle" letter-spacing="1" stroke="#421202" stroke-width="11" stroke-linejoin="round" fill="#421202">
+      <text x="122" y="114" transform="rotate(-8 122 100)">J</text>
+      <text x="184" y="109" transform="rotate(-5 184 96)">A</text>
+      <text x="251" y="106" transform="rotate(-2 251 94)">C</text>
+      <text x="320" y="105">K</text>
+      <text x="390" y="106" transform="rotate(2 390 94)">P</text>
+      <text x="458" y="109" transform="rotate(5 458 96)">O</text>
+      <text x="520" y="114" transform="rotate(8 520 100)">T</text>
+    </g>
+
+    <!-- Bright cream/gold outline + rainbow letter fills -->
+    <g font-family="Impact, 'Arial Black', 'Franklin Gothic Heavy', sans-serif" font-weight="900" font-size="108" text-anchor="middle" letter-spacing="1" stroke="#fff6b8" stroke-width="4.5" stroke-linejoin="round" paint-order="stroke fill">
+      <text x="120" y="107" fill="url(#gradJ)" transform="rotate(-8 120 96)">J</text>
+      <text x="182" y="102" fill="url(#gradA)" transform="rotate(-5 182 92)">A</text>
+      <text x="249" y="99" fill="url(#gradC)" transform="rotate(-2 249 90)">C</text>
+      <text x="318" y="98" fill="url(#gradK)">K</text>
+      <text x="388" y="99" fill="url(#gradP)" transform="rotate(2 388 90)">P</text>
+      <text x="456" y="102" fill="url(#gradO)" transform="rotate(5 456 92)">O</text>
+      <text x="518" y="107" fill="url(#gradT)" transform="rotate(8 518 96)">T</text>
+    </g>
+
+    <!-- Top gloss highlights on letters -->
+    <g font-family="Impact, 'Arial Black', 'Franklin Gothic Heavy', sans-serif" font-weight="900" font-size="108" text-anchor="middle" letter-spacing="1" fill="#ffffff" opacity="0.22" clip-path="inset(0 0 52% 0)">
+      <text x="120" y="107" transform="rotate(-8 120 96)">J</text>
+      <text x="182" y="102" transform="rotate(-5 182 92)">A</text>
+      <text x="249" y="99" transform="rotate(-2 249 90)">C</text>
+      <text x="318" y="98">K</text>
+      <text x="388" y="99" transform="rotate(2 388 90)">P</text>
+      <text x="456" y="102" transform="rotate(5 456 92)">O</text>
+      <text x="518" y="107" transform="rotate(8 518 96)">T</text>
+    </g>
+  </g>
+</svg>

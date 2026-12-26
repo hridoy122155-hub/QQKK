@@ -1,0 +1,119 @@
+[
+  {
+    "id": 1,
+    "code": "JILI",
+    "name": "JILI Games",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 2,
+    "code": "SPRIBE",
+    "name": "Spribe",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 3,
+    "code": "FC",
+    "name": "Fa Chai Gaming",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 4,
+    "code": "PG",
+    "name": "PG Soft",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 5,
+    "code": "JDB",
+    "name": "JDB Gaming",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 6,
+    "code": "OCTOPLAY",
+    "name": "Octoplay",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 7,
+    "code": "PP",
+    "name": "Pragmatic Play",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 8,
+    "code": "EVO",
+    "name": "Evolution",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 9,
+    "code": "GG",
+    "name": "Games Global / Buck Stakes",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 10,
+    "code": "YB",
+    "name": "Yellow Bat",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 11,
+    "code": "SABA",
+    "name": "SABA Sports",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 12,
+    "code": "QQKK",
+    "name": "QQKK",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  },
+  {
+    "id": 13,
+    "code": "SV388",
+    "name": "SV388",
+    "api_status": "not_connected",
+    "is_active": true,
+    "created_at": "2026-12-21T00:00:00Z",
+    "updated_at": "2026-12-21T00:00:00Z"
+  }
+]

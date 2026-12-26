@@ -1,0 +1,17 @@
+# QQKK Isolated Owner Admin Directory Rules (Apache / cPanel)
+Options -Indexes
+<IfModule mod_negotiation.c>
+    Options -MultiViews
+</IfModule>
+DirectoryIndex index.php
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    Header always set Pragma "no-cache"
+</IfModule>
+
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>

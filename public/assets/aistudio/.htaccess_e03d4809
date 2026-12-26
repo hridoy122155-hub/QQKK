@@ -1,0 +1,51 @@
+# QQKK PHP 8.2 Security & Routing Rules (Apache / cPanel)
+
+Options -Indexes -MultiViews
+ServerSignature Off
+
+# Security headers
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+</IfModule>
+
+# Block access to hidden files (.env, .git, .htaccess, etc.)
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# Block direct HTTP access to sensitive configuration, schema, docs, archives, and logs
+<FilesMatch "(^config\.php$|^database\.sql$|^composer\.(json|lock)$|\.log$|\.md$|\.env|\.sql$|\.zip$|\.bak$)">
+    Require all denied
+</FilesMatch>
+
+# Block direct HTTP access to internal PHP directories
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    RewriteRule ^(storage|includes|services|config|tools)(/|$) - [F,L,NC]
+
+    # Clean route support for /admin and /admin/
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^admin/?$ admin/index.php [L,QSA]
+</IfModule>
+
+# Default character set
+AddDefaultCharset UTF-8
+
+# Compression for static assets
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml
+</IfModule>
+
+# Browser caching for approved static assets
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/png "access plus 7 days"
+    ExpiresByType image/jpeg "access plus 7 days"
+    ExpiresByType text/css "access plus 3 days"
+    ExpiresByType application/javascript "access plus 3 days"
+</IfModule>

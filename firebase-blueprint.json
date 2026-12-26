@@ -1,0 +1,583 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "Admin Marker",
+      "description": "Marks a Firebase Auth UID as an administrator.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Core non-PII account profile and wallet balances controlled by server/admin rules.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "balance": { "type": "number" },
+        "inviteCode": { "type": "string", "maxLength": 32 },
+        "referredBy": { "type": "string", "maxLength": 32 },
+        "referralsCount": { "type": "number" },
+        "vipLevel": { "type": "number" },
+        "heldBalance": { "type": "number" },
+        "accountStatus": { "type": "string", "enum": ["active", "hold", "suspended"] },
+        "walletHold": { "type": "boolean" },
+        "withdrawBlocked": { "type": "boolean" },
+        "lastHoldWdId": { "type": "string", "maxLength": 128 },
+        "withdrawRemain": { "type": "number" },
+        "rescueLoss": { "type": "number" },
+        "rescueClaimable": { "type": "number" },
+        "temuTotal": { "type": "number" },
+        "claimedDays": { "type": "array" },
+        "claimedMilestones": { "type": "array" },
+        "tasksDone": { "type": "object" },
+        "securityFlags": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "accountId",
+        "displayName",
+        "role",
+        "balance",
+        "inviteCode",
+        "referralsCount",
+        "withdrawRemain",
+        "rescueLoss",
+        "rescueClaimable",
+        "temuTotal",
+        "claimedDays",
+        "claimedMilestones",
+        "tasksDone",
+        "securityFlags",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "User Private PII",
+      "description": "Strictly isolated PII, bound wallet numbers, and salted SHA-256 hash of fund password (never store plaintext passwords or PINs).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "countryCode": { "type": "string", "maxLength": 10 },
+        "realName": { "type": "string", "maxLength": 80 },
+        "withdrawName": { "type": "string", "maxLength": 80 },
+        "birthday": { "type": "string", "maxLength": 20 },
+        "idNumber": { "type": "string", "maxLength": 40 },
+        "bkashNumber": { "type": "string", "maxLength": 32 },
+        "nagadNumber": { "type": "string", "maxLength": 32 },
+        "txPinSet": { "type": "boolean" },
+        "txPwdHash": { "type": "string", "maxLength": 128 },
+        "txPwdSalt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "phone", "realName", "bkashNumber", "nagadNumber", "txPinSet", "updatedAt"]
+    },
+    "DepositRequest": {
+      "title": "Deposit Request",
+      "description": "User-submitted deposit request awaiting admin verification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 40 },
+        "method": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "channel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "amount": { "type": "number" },
+        "promoId": { "type": "string", "maxLength": 40 },
+        "trxId": { "type": "string", "maxLength": 80 },
+        "trxLockKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "accountId", "method", "channel", "amount", "promoId", "trxId", "status", "adminNote", "createdAt", "updatedAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "Withdrawal Request",
+      "description": "User-submitted withdrawal request awaiting admin approval.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 40 },
+        "method": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET"] },
+        "walletNumber": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "accountId", "method", "walletNumber", "amount", "status", "adminNote", "createdAt", "updatedAt"]
+    },
+    "RewardClaim": {
+      "title": "Reward Claim",
+      "description": "User-submitted reward, daily check-in, milestone, voucher, red envelope, rescue fund, or VIP upgrade claim.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 40 },
+        "claimType": { "type": "string", "enum": ["daily", "free-bonus", "milestone", "voucher", "red-envelope", "rescue-fund", "vip-upgrade"] },
+        "refKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "accountId", "claimType", "refKey", "label", "amount", "status", "adminNote", "createdAt", "updatedAt"]
+    },
+    "TransactionRecord": {
+      "title": "Transaction Record",
+      "description": "Account ledger entry created/managed by admin actions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ref": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "type": { "type": "string", "enum": ["Deposit", "Withdrawal", "Bonus", "Reward"] },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "date": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ref", "title", "type", "amount", "status", "date", "createdAt"]
+    },
+    "Promotion": {
+      "title": "Promotion",
+      "description": "Publicly visible promotional offer managed by admins.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "cat": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "bannerUrl": { "type": "string", "maxLength": 400 },
+        "bannerFile": { "type": "string", "maxLength": 120 },
+        "bannerVb": { "type": "string", "maxLength": 60 },
+        "bannerHt": { "type": "number" },
+        "desc": { "type": "string", "maxLength": 1200 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "cat", "desc", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "Notification",
+      "description": "Public announcement managed by admins.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "date": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "full": { "type": "string", "maxLength": 1500 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "date", "full", "active", "createdAt", "updatedAt"]
+    },
+    "VoucherDef": {
+      "title": "Voucher Definition",
+      "description": "Public bonus voucher definition managed by admins.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "shortTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "date": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "color": { "type": "string", "maxLength": 120 },
+        "desc": { "type": "string", "maxLength": 1000 },
+        "secs": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "title", "shortTitle", "date", "color", "desc", "secs", "active", "createdAt", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "App Config",
+      "description": "Public application configuration such as marquee text, deposit methods, and daily reward amounts.",
+      "type": "object",
+      "properties": {
+        "marqueeText": { "type": "string", "maxLength": 300 },
+        "latestNewsTitle": { "type": "string", "maxLength": 120 },
+        "latestNewsBody": { "type": "string", "maxLength": 1500 },
+        "dailyAmounts": { "type": "array" },
+        "depositAmounts": { "type": "array" },
+        "jackpotAmount": { "type": "number" },
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bonusTitle": { "type": "string", "maxLength": 160 },
+        "bonusSubtitle": { "type": "string", "maxLength": 160 },
+        "endTimeMs": { "type": "number" },
+        "rewardAmount": { "type": "number" },
+        "maxClaims": { "type": "number" },
+        "claimsCount": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "initialDelayMs": { "type": "number" },
+        "dismissCooldownMs": { "type": "number" },
+        "maxDismissals": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "PopupStatus": {
+      "title": "Bonus Popup Status",
+      "description": "Per-user lifecycle state for the Bonus Reward popup synced across devices.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firstViewedAtMs": { "type": "number" },
+        "dismissCount": { "type": "number" },
+        "lastDismissTimeMs": { "type": "number" },
+        "claimedStatus": { "type": "boolean" },
+        "cancelledStatus": { "type": "boolean" },
+        "nextEligibleDisplayTimeMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "campaignId",
+        "firstViewedAtMs",
+        "dismissCount",
+        "lastDismissTimeMs",
+        "claimedStatus",
+        "cancelledStatus",
+        "nextEligibleDisplayTimeMs",
+        "updatedAt"
+      ]
+    },
+    "BonusClaim": {
+      "title": "Bonus Popup Claim",
+      "description": "Transactional claim record with deterministic ID {campaignId}_{uid} preventing duplicates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 40 },
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "accountId", "campaignId", "label", "amount", "status", "adminNote", "createdAt", "updatedAt"]
+    },
+    "BonusWinner": {
+      "title": "Bonus Winner Summary",
+      "description": "Public anonymized recent bonus winner entry containing zero PII.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayMask": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "amount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campaignId", "displayMask", "amount", "createdAt"]
+    },
+    "BonusCounter": {
+      "title": "Bonus Campaign Slot Counter",
+      "description": "Atomic reservation counter preventing pending bonus claims from exceeding maxClaims.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reservedCount": { "type": "number" },
+        "approvedCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campaignId", "reservedCount", "approvedCount", "updatedAt"]
+    },
+    "PlatformConfig": {
+      "title": "Platform Config",
+      "description": "Admin-managed site links, customer service branding, payment wallet numbers, help center, and language defaults.",
+      "type": "object",
+      "properties": {
+        "supportName": { "type": "string", "maxLength": 80 },
+        "supportOnline": { "type": "boolean" },
+        "supportGreeting": { "type": "string", "maxLength": 600 },
+        "supportTelegramLabel": { "type": "string", "maxLength": 80 },
+        "supportUrl": { "type": "string", "maxLength": 400 },
+        "telegramUrl": { "type": "string", "maxLength": 400 },
+        "appDownloadUrl": { "type": "string", "maxLength": 400 },
+        "iosDownloadUrl": { "type": "string", "maxLength": 400 },
+        "helpCenterBody": { "type": "string", "maxLength": 2000 },
+        "announcementBody": { "type": "string", "maxLength": 2000 },
+        "nagadNumber": { "type": "string", "maxLength": 32 },
+        "bkashNumber": { "type": "string", "maxLength": 32 },
+        "rocketNumber": { "type": "string", "maxLength": 32 },
+        "nagadEnabled": { "type": "boolean" },
+        "bkashEnabled": { "type": "boolean" },
+        "rocketEnabled": { "type": "boolean" },
+        "dailyBonusEnabled": { "type": "boolean" },
+        "dailyBonusAmounts": { "type": "array" },
+        "dailyBonusRules": { "type": "string", "maxLength": 1500 },
+        "defaultLanguage": { "type": "string", "enum": ["en", "bn"] },
+        "supportedLanguages": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "VipConfig": {
+      "title": "VIP Config",
+      "description": "Admin-managed VIP tier requirements, salary amounts, unlock schedule, and rules.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "rulesText": { "type": "string", "maxLength": 2500 },
+        "unlockPeriodDays": { "type": "number" },
+        "levels": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "ReferralConfig": {
+      "title": "Referral Config",
+      "description": "Admin-managed referral rewards, rebates, eligibility thresholds, and update interval.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "inviteRewardAmount": { "type": "number" },
+        "depositRebatePct": { "type": "number" },
+        "bettingRebatePct": { "type": "number" },
+        "minValidDeposit": { "type": "number" },
+        "updateIntervalMinutes": { "type": "number" },
+        "rulesText": { "type": "string", "maxLength": 2000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "SupportChat": {
+      "title": "Support Chat Thread",
+      "description": "Per-user customer support thread metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 40 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "lastMessage": { "type": "string", "maxLength": 300 },
+        "lastSenderRole": { "type": "string", "enum": ["user", "admin"] },
+        "unreadForAdmin": { "type": "boolean" },
+        "unreadForUser": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "accountId", "displayName", "lastMessage", "lastSenderRole", "unreadForAdmin", "updatedAt"]
+    },
+    "SupportMessage": {
+      "title": "Support Chat Message",
+      "description": "Single message inside a user support thread.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderRole": { "type": "string", "enum": ["user", "admin"] },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderRole", "senderName", "text", "createdAt"]
+    },
+    "BettingRecord": {
+      "title": "Betting Record",
+      "description": "Verified betting round record synced from game provider / admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "provider": { "type": "string", "maxLength": 60 },
+        "betAmount": { "type": "number" },
+        "payoutAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["settled", "pending", "void"] },
+        "roundRef": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "gameTitle", "provider", "betAmount", "payoutAmount", "status", "roundRef", "date", "createdAt"]
+    },
+    "VipHistory": {
+      "title": "VIP History Record",
+      "description": "Verified VIP tier upgrades and salary payouts recorded by admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 40 },
+        "type": { "type": "string", "enum": ["upgrade", "salary"] },
+        "fromLevel": { "type": "number" },
+        "toLevel": { "type": "number" },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 240 },
+        "date": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "accountId", "type", "fromLevel", "toLevel", "amount", "note", "date", "createdAt"]
+    },
+    "ReferralRecord": {
+      "title": "Referral Record",
+      "description": "Privacy-safe invite record visible only to the referrer and admins (no PII).",
+      "type": "object",
+      "properties": {
+        "referrerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteeMask": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "registeredDate": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "status": { "type": "string", "enum": ["registered", "valid", "deposited"] },
+        "rewardType": { "type": "string", "enum": ["invitation", "achievement", "deposit_rebate", "betting_rebate"] },
+        "depositTotal": { "type": "number" },
+        "rewardEarned": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerId", "inviteeMask", "registeredDate", "status", "rewardType", "depositTotal", "rewardEarned", "createdAt"]
+    },
+    "DepositTrxLock": {
+      "title": "Deposit TrxID Lock",
+      "description": "Global unique lock preventing duplicate deposit TrxID submission across users.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "depositId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "method": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "depositId", "method", "createdAt"]
+    },
+    "AdminAuditLog": {
+      "title": "Admin Audit Log",
+      "description": "Immutable append-only audit log of sensitive administrative actions.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminEmail": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminEmail", "action", "targetType", "targetId", "note", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin role assignment records."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile, non-PII stats, and balance managed by admins."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII, bound e-wallet numbers, and salted SHA-256 fund password hash."
+    },
+    "/users/{userId}/popupStatus/{campaignId}": {
+      "schema": { "$ref": "#/entities/PopupStatus" },
+      "description": "Per-user bonus popup display/dismiss/claim/cancel state."
+    },
+    "/deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositRequest" },
+      "description": "Deposit requests awaiting admin review."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Withdrawal requests awaiting admin review."
+    },
+    "/rewardClaims/{claimId}": {
+      "schema": { "$ref": "#/entities/RewardClaim" },
+      "description": "Reward, daily check-in, voucher, milestone, rescue, red-envelope, and VIP upgrade claims."
+    },
+    "/bonusClaims/{claimId}": {
+      "schema": { "$ref": "#/entities/BonusClaim" },
+      "description": "Deterministic per-user per-campaign bonus popup claims preventing duplicates."
+    },
+    "/bonusWinners/{winnerId}": {
+      "schema": { "$ref": "#/entities/BonusWinner" },
+      "description": "Public anonymized recent bonus winners board."
+    },
+    "/bonusCounters/{campaignId}": {
+      "schema": { "$ref": "#/entities/BonusCounter" },
+      "description": "Atomic reservation and approval slot counters for bonus popup campaigns."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "User transaction ledger entries."
+    },
+    "/promotions/{promoId}": {
+      "schema": { "$ref": "#/entities/Promotion" },
+      "description": "Promotional banners and details."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Mailbox announcements."
+    },
+    "/vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/VoucherDef" },
+      "description": "Bonus voucher definitions."
+    },
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Public site configuration docs including app, bonusPopup, platform, vip, referral, and jackpot."
+    },
+    "/jackpotClaims/{claimId}": {
+      "schema": { "type": "object" },
+      "description": "Server-validated Jackpot reward claims (deterministic {campaignId}_{userId} lock)."
+    },
+    "/jackpotWinners/{winnerId}": {
+      "schema": { "type": "object" },
+      "description": "Public anonymized feed of real Admin-approved Jackpot winners (zero PII)."
+    },
+    "/dailyBonusClaims/{claimId}": {
+      "schema": { "type": "object" },
+      "description": "Deterministic {uid}_{dayEpoch} automatic Daily Bonus claims coupled atomically with wallet balance credit and transaction ledger."
+    },
+    "/dailyBonusLogs/{logId}": {
+      "schema": { "type": "object" },
+      "description": "Immutable monitoring logs for both approved and rejected automatic Daily Bonus claim attempts."
+    },
+    "/supportChats/{userId}": {
+      "schema": { "$ref": "#/entities/SupportChat" },
+      "description": "Per-user customer service thread metadata."
+    },
+    "/supportChats/{userId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Messages in a user customer service thread."
+    },
+    "/bettingRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/BettingRecord" },
+      "description": "User betting records synced from game providers or admins."
+    },
+    "/gameWallets/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Cloud-synced Virtual Game Wallet (PTS) strictly isolated from real BDT deposit/withdrawal balance, updated via two-phase atomic Firestore transactions."
+    },
+    "/gameBets/{betId}": {
+      "schema": { "type": "object" },
+      "description": "Two-phase atomic game bet ledger (place -> pending, settle -> won/lost) with CSPRNG round hash and exact multiplier payout math."
+    },
+    "/vipHistory/{recordId}": {
+      "schema": { "$ref": "#/entities/VipHistory" },
+      "description": "Verified VIP upgrade and salary payout logs."
+    },
+    "/referrals/{refId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Privacy-safe referral records visible to referrer and admins."
+    },
+    "/depositTrxLocks/{trxKey}": {
+      "schema": { "$ref": "#/entities/DepositTrxLock" },
+      "description": "Global unique deposit TrxID reservation locks preventing duplicates."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable audit log of sensitive admin actions."
+    }
+  }
+}

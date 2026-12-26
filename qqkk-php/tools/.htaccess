@@ -1,0 +1,2 @@
+# Deny direct HTTP access to CLI maintenance/verification scripts
+Require all denied

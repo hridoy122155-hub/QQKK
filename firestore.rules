@@ -1,0 +1,1452 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===== GLOBAL PRIMITIVE HELPERS =====
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'hridoy122155@gmail.com';
+    }
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+    function isStr(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+    function isOptStr(v, maxLen) {
+      return v is string && v.size() <= maxLen;
+    }
+    function isSafeNum(v, minVal, maxVal) {
+      return (v is int || v is float) && v >= minVal && v <= maxVal;
+    }
+    function isBoundedList(v, maxSize) {
+      return v is list && v.size() <= maxSize;
+    }
+
+    // ===== ENTITY VALIDATORS =====
+    function isValidAdminMarker(d) {
+      return d.keys().hasAll(['uid', 'email', 'role', 'createdAt']) &&
+        d.keys().hasOnly(['uid', 'email', 'role', 'createdAt']) &&
+        isValidId(d.uid) &&
+        isStr(d.email, 3, 120) &&
+        d.role == 'admin' &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidUserTasksMap(m) {
+      return m is map &&
+        m.keys().hasOnly(['payout', 'mobile', 'deposit']) &&
+        (!('payout' in m) || m.payout is bool) &&
+        (!('mobile' in m) || m.mobile is bool) &&
+        (!('deposit' in m) || m.deposit is bool);
+    }
+
+    function isValidSecurityFlagsMap(m) {
+      return m is map &&
+        m.keys().hasOnly(['personal', 'ewallet', 'loginPwd', 'txPwd', 'phone']) &&
+        (!('personal' in m) || m.personal is bool) &&
+        (!('ewallet' in m) || m.ewallet is bool) &&
+        (!('loginPwd' in m) || m.loginPwd is bool) &&
+        (!('txPwd' in m) || m.txPwd is bool) &&
+        (!('phone' in m) || m.phone is bool);
+    }
+
+    function isValidUserProfile(d) {
+      return d.keys().hasAll([
+          'uid', 'accountId', 'displayName', 'role', 'balance',
+          'inviteCode', 'referralsCount', 'withdrawRemain',
+          'rescueLoss', 'rescueClaimable', 'temuTotal',
+          'claimedDays', 'claimedMilestones', 'tasksDone', 'securityFlags',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'uid', 'accountId', 'displayName', 'role', 'balance',
+          'inviteCode', 'referredBy', 'referralsCount', 'vipLevel',
+          'heldBalance', 'accountStatus', 'walletHold', 'withdrawBlocked', 'lastHoldWdId',
+          'lastDailyBonusKey', 'lastDailyBonusAtMs',
+          'withdrawRemain', 'rescueLoss', 'rescueClaimable', 'temuTotal',
+          'claimedDays', 'claimedMilestones', 'tasksDone', 'securityFlags',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.uid) &&
+        isStr(d.accountId, 3, 40) &&
+        isOptStr(d.displayName, 80) &&
+        (d.role == 'user' || d.role == 'admin') &&
+        isSafeNum(d.balance, 0, 100000000) &&
+        isOptStr(d.inviteCode, 32) &&
+        (!('referredBy' in d) || isOptStr(d.referredBy, 32)) &&
+        isSafeNum(d.referralsCount, 0, 1000000) &&
+        (!('vipLevel' in d) || isSafeNum(d.vipLevel, 0, 20)) &&
+        (!('heldBalance' in d) || isSafeNum(d.heldBalance, 0, 100000000)) &&
+        (!('accountStatus' in d) || (d.accountStatus == 'active' || d.accountStatus == 'hold' || d.accountStatus == 'suspended')) &&
+        (!('walletHold' in d) || d.walletHold is bool) &&
+        (!('withdrawBlocked' in d) || d.withdrawBlocked is bool) &&
+        (!('lastHoldWdId' in d) || isOptStr(d.lastHoldWdId, 128)) &&
+        (!('lastDailyBonusKey' in d) || isOptStr(d.lastDailyBonusKey, 128)) &&
+        (!('lastDailyBonusAtMs' in d) || isSafeNum(d.lastDailyBonusAtMs, 0, 4102444800000)) &&
+        isSafeNum(d.withdrawRemain, 0, 99) &&
+        isSafeNum(d.rescueLoss, 0, 100000000) &&
+        isSafeNum(d.rescueClaimable, 0, 10000000) &&
+        isSafeNum(d.temuTotal, 0, 10000000) &&
+        isBoundedList(d.claimedDays, 7) &&
+        (d.claimedDays.size() == 0 || d.claimedDays[0] is int) &&
+        isBoundedList(d.claimedMilestones, 20) &&
+        (d.claimedMilestones.size() == 0 || d.claimedMilestones[0] is int) &&
+        isValidUserTasksMap(d.tasksDone) &&
+        isValidSecurityFlagsMap(d.securityFlags) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(d) {
+      return d.keys().hasAll([
+          'uid', 'email', 'phone', 'realName', 'bkashNumber', 'nagadNumber', 'txPinSet', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'uid', 'email', 'phone', 'countryCode', 'realName', 'withdrawName',
+          'birthday', 'idNumber', 'bkashNumber', 'nagadNumber',
+          'txPinSet', 'txPwdHash', 'txPwdSalt', 'updatedAt'
+        ]) &&
+        isValidId(d.uid) &&
+        isOptStr(d.email, 120) &&
+        isOptStr(d.phone, 32) &&
+        (!('countryCode' in d) || isOptStr(d.countryCode, 10)) &&
+        isOptStr(d.realName, 80) &&
+        (!('withdrawName' in d) || isOptStr(d.withdrawName, 80)) &&
+        (!('birthday' in d) || isOptStr(d.birthday, 20)) &&
+        (!('idNumber' in d) || isOptStr(d.idNumber, 40)) &&
+        isOptStr(d.bkashNumber, 32) &&
+        isOptStr(d.nagadNumber, 32) &&
+        d.txPinSet is bool &&
+        (!('txPwdHash' in d) || isOptStr(d.txPwdHash, 128)) &&
+        (!('txPwdSalt' in d) || isOptStr(d.txPwdSalt, 64)) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidDeposit(d) {
+      return d.keys().hasAll([
+          'userId', 'accountId', 'method', 'channel', 'amount', 'promoId', 'trxId', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'userId', 'accountId', 'method', 'channel', 'amount', 'promoId', 'trxId', 'trxLockKey', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.userId) &&
+        isOptStr(d.accountId, 40) &&
+        isStr(d.method, 1, 40) &&
+        isStr(d.channel, 1, 40) &&
+        isSafeNum(d.amount, 100, 25000) &&
+        isOptStr(d.promoId, 40) &&
+        isOptStr(d.trxId, 80) &&
+        (!('trxLockKey' in d) || isValidId(d.trxLockKey)) &&
+        (d.status == 'pending' || d.status == 'approved' || d.status == 'rejected') &&
+        isOptStr(d.adminNote, 240) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidWithdrawal(d) {
+      return d.keys().hasAll([
+          'userId', 'accountId', 'method', 'walletNumber', 'amount', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'userId', 'accountId', 'method', 'walletNumber', 'amount', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.userId) &&
+        isOptStr(d.accountId, 40) &&
+        (d.method == 'BKASH' || d.method == 'NAGAD' || d.method == 'ROCKET') &&
+        isStr(d.walletNumber, 6, 32) &&
+        isSafeNum(d.amount, 100, 25000) &&
+        (d.status == 'pending' || d.status == 'approved' || d.status == 'rejected') &&
+        isOptStr(d.adminNote, 240) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidRewardClaim(d) {
+      return d.keys().hasAll([
+          'userId', 'accountId', 'claimType', 'refKey', 'label', 'amount', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'userId', 'accountId', 'claimType', 'refKey', 'label', 'amount', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.userId) &&
+        isOptStr(d.accountId, 40) &&
+        (d.claimType == 'daily' || d.claimType == 'free-bonus' || d.claimType == 'milestone' || d.claimType == 'voucher' || d.claimType == 'red-envelope' || d.claimType == 'rescue-fund' || d.claimType == 'vip-upgrade') &&
+        isStr(d.refKey, 1, 64) &&
+        isStr(d.label, 1, 120) &&
+        isSafeNum(d.amount, 0, 100000) &&
+        (d.status == 'pending' || d.status == 'approved' || d.status == 'rejected') &&
+        isOptStr(d.adminNote, 240) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidDailyBonusAmount(refKey, amt) {
+      return !exists(/databases/$(database)/documents/config/platform) ||
+        !('dailyBonusAmounts' in get(/databases/$(database)/documents/config/platform).data) ||
+        get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts.size() < 7 ||
+        (refKey == 'day-1' && amt == get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts[0]) ||
+        (refKey == 'day-2' && amt == get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts[1]) ||
+        (refKey == 'day-3' && amt == get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts[2]) ||
+        (refKey == 'day-4' && amt == get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts[3]) ||
+        (refKey == 'day-5' && amt == get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts[4]) ||
+        (refKey == 'day-6' && amt == get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts[5]) ||
+        (refKey == 'day-7' && amt == get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts[6]);
+    }
+
+    function isDailyBonusAllowed(d) {
+      return d.claimType != 'daily' || (
+        (d.refKey == 'day-1' || d.refKey == 'day-2' || d.refKey == 'day-3' ||
+         d.refKey == 'day-4' || d.refKey == 'day-5' || d.refKey == 'day-6' || d.refKey == 'day-7') &&
+        (!exists(/databases/$(database)/documents/config/platform) ||
+          !('dailyBonusEnabled' in get(/databases/$(database)/documents/config/platform).data) ||
+          get(/databases/$(database)/documents/config/platform).data.dailyBonusEnabled == true) &&
+        isValidDailyBonusAmount(d.refKey, d.amount)
+      );
+    }
+
+    function isValidAutoDailyBonusAmount(dayNum, amt) {
+      return (
+        exists(/databases/$(database)/documents/config/platform) &&
+        ('dailyBonusAmounts' in get(/databases/$(database)/documents/config/platform).data) &&
+        get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts.size() >= 7 &&
+        amt == get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts[dayNum - 1]
+      ) || (
+        (!exists(/databases/$(database)/documents/config/platform) ||
+          !('dailyBonusAmounts' in get(/databases/$(database)/documents/config/platform).data) ||
+          get(/databases/$(database)/documents/config/platform).data.dailyBonusAmounts.size() < 7) &&
+        (
+          (dayNum == 1 && amt == 7) ||
+          (dayNum == 2 && amt == 12) ||
+          (dayNum == 3 && amt == 17) ||
+          (dayNum == 4 && amt == 22) ||
+          (dayNum == 5 && amt == 27) ||
+          (dayNum == 6 && amt == 37) ||
+          (dayNum == 7 && amt == 57)
+        )
+      );
+    }
+
+    function isValidDailyBonusClaim(d) {
+      return d.keys().hasAll(['userId', 'accountId', 'claimDate', 'dayEpoch', 'dayNumber', 'amount', 'balanceBefore', 'balanceAfter', 'txRef', 'status', 'createdAt']) &&
+        d.keys().hasOnly(['userId', 'accountId', 'claimDate', 'dayEpoch', 'dayNumber', 'amount', 'balanceBefore', 'balanceAfter', 'txRef', 'status', 'createdAt']) &&
+        isValidId(d.userId) &&
+        isOptStr(d.accountId, 40) &&
+        isStr(d.claimDate, 8, 12) &&
+        d.dayEpoch is int && d.dayEpoch >= 19000 && d.dayEpoch <= 100000 &&
+        d.dayNumber is int && d.dayNumber >= 1 && d.dayNumber <= 7 &&
+        isSafeNum(d.amount, 0.01, 100000) &&
+        isSafeNum(d.balanceBefore, 0, 100000000) &&
+        isSafeNum(d.balanceAfter, 0.01, 100000000) &&
+        isStr(d.txRef, 4, 128) &&
+        d.status == 'approved' &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidDailyBonusLog(d) {
+      return d.keys().hasAll(['userId', 'accountId', 'claimDate', 'claimKey', 'dayNumber', 'amount', 'balanceAfter', 'status', 'reasonCode', 'reason', 'createdAt']) &&
+        d.keys().hasOnly(['userId', 'accountId', 'claimDate', 'claimKey', 'dayNumber', 'amount', 'balanceAfter', 'status', 'reasonCode', 'reason', 'createdAt']) &&
+        isValidId(d.userId) &&
+        isOptStr(d.accountId, 40) &&
+        isStr(d.claimDate, 8, 12) &&
+        isOptStr(d.claimKey, 128) &&
+        isSafeNum(d.dayNumber, 1, 7) &&
+        isSafeNum(d.amount, 0, 100000) &&
+        isSafeNum(d.balanceAfter, 0, 100000000) &&
+        (d.status == 'approved' || d.status == 'rejected') &&
+        isStr(d.reasonCode, 1, 48) &&
+        isOptStr(d.reason, 300) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidTransaction(d) {
+      return d.keys().hasAll(['userId', 'ref', 'title', 'type', 'amount', 'status', 'date', 'createdAt']) &&
+        d.keys().hasOnly(['userId', 'ref', 'title', 'type', 'amount', 'status', 'date', 'createdAt']) &&
+        isValidId(d.userId) &&
+        isStr(d.ref, 1, 64) &&
+        isStr(d.title, 1, 160) &&
+        (d.type == 'Deposit' || d.type == 'Withdrawal' || d.type == 'Bonus' || d.type == 'Reward') &&
+        isSafeNum(d.amount, -10000000, 10000000) &&
+        (d.status == 'pending' || d.status == 'approved' || d.status == 'rejected') &&
+        isStr(d.date, 4, 20) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidPromotion(d) {
+      return d.keys().hasAll(['title', 'cat', 'desc', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['title', 'cat', 'bannerUrl', 'bannerFile', 'bannerVb', 'bannerHt', 'desc', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        isStr(d.title, 1, 160) &&
+        isStr(d.cat, 1, 40) &&
+        (!('bannerUrl' in d) || isOptStr(d.bannerUrl, 400)) &&
+        (!('bannerFile' in d) || isOptStr(d.bannerFile, 120)) &&
+        (!('bannerVb' in d) || isOptStr(d.bannerVb, 60)) &&
+        (!('bannerHt' in d) || isSafeNum(d.bannerHt, 0, 1200)) &&
+        isOptStr(d.desc, 1200) &&
+        d.active is bool &&
+        isSafeNum(d.sortOrder, 0, 1000) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidNotification(d) {
+      return d.keys().hasAll(['title', 'date', 'full', 'active', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['title', 'date', 'full', 'active', 'createdAt', 'updatedAt']) &&
+        isStr(d.title, 1, 160) &&
+        isStr(d.date, 4, 24) &&
+        isOptStr(d.full, 1500) &&
+        d.active is bool &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidVoucher(d) {
+      return d.keys().hasAll(['type', 'title', 'shortTitle', 'date', 'color', 'desc', 'secs', 'active', 'createdAt', 'updatedAt']) &&
+        d.keys().hasOnly(['type', 'title', 'shortTitle', 'date', 'color', 'desc', 'secs', 'active', 'createdAt', 'updatedAt']) &&
+        isStr(d.type, 1, 60) &&
+        isStr(d.title, 1, 160) &&
+        isStr(d.shortTitle, 1, 100) &&
+        isStr(d.date, 4, 24) &&
+        isOptStr(d.color, 120) &&
+        isOptStr(d.desc, 1000) &&
+        isSafeNum(d.secs, 0, 31536000) &&
+        d.active is bool &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidAppConfig(d) {
+      return d.keys().hasAll(['updatedAt']) &&
+        d.keys().hasOnly([
+          'marqueeText', 'latestNewsTitle', 'latestNewsBody', 'dailyAmounts', 'depositAmounts',
+          'jackpotAmount', 'campaignId', 'bonusTitle', 'bonusSubtitle', 'endTimeMs',
+          'rewardAmount', 'maxClaims', 'claimsCount', 'enabled', 'initialDelayMs',
+          'dismissCooldownMs', 'maxDismissals', 'updatedAt'
+        ]) &&
+        (!('marqueeText' in d) || isOptStr(d.marqueeText, 300)) &&
+        (!('latestNewsTitle' in d) || isOptStr(d.latestNewsTitle, 120)) &&
+        (!('latestNewsBody' in d) || isOptStr(d.latestNewsBody, 1500)) &&
+        (!('dailyAmounts' in d) || (isBoundedList(d.dailyAmounts, 14) && (d.dailyAmounts.size() == 0 || d.dailyAmounts[0] is int))) &&
+        (!('depositAmounts' in d) || (isBoundedList(d.depositAmounts, 20) && (d.depositAmounts.size() == 0 || d.depositAmounts[0] is int))) &&
+        (!('jackpotAmount' in d) || isSafeNum(d.jackpotAmount, 0, 10000000000)) &&
+        (!('campaignId' in d) || isValidId(d.campaignId)) &&
+        (!('bonusTitle' in d) || isOptStr(d.bonusTitle, 160)) &&
+        (!('bonusSubtitle' in d) || isOptStr(d.bonusSubtitle, 160)) &&
+        (!('endTimeMs' in d) || isSafeNum(d.endTimeMs, 0, 4102444800000)) &&
+        (!('rewardAmount' in d) || isSafeNum(d.rewardAmount, 0, 100000)) &&
+        (!('maxClaims' in d) || isSafeNum(d.maxClaims, 0, 10000000)) &&
+        (!('claimsCount' in d) || isSafeNum(d.claimsCount, 0, 10000000)) &&
+        (!('enabled' in d) || d.enabled is bool) &&
+        (!('initialDelayMs' in d) || isSafeNum(d.initialDelayMs, 0, 300000)) &&
+        (!('dismissCooldownMs' in d) || isSafeNum(d.dismissCooldownMs, 0, 86400000)) &&
+        (!('maxDismissals' in d) || isSafeNum(d.maxDismissals, 1, 10)) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidPopupStatus(d) {
+      return d.keys().hasAll([
+          'uid', 'campaignId', 'firstViewedAtMs', 'dismissCount',
+          'lastDismissTimeMs', 'claimedStatus', 'cancelledStatus',
+          'nextEligibleDisplayTimeMs', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'uid', 'campaignId', 'firstViewedAtMs', 'dismissCount',
+          'lastDismissTimeMs', 'claimedStatus', 'cancelledStatus',
+          'nextEligibleDisplayTimeMs', 'updatedAt'
+        ]) &&
+        isValidId(d.uid) &&
+        isValidId(d.campaignId) &&
+        isSafeNum(d.firstViewedAtMs, 0, 4102444800000) &&
+        isSafeNum(d.dismissCount, 0, 10) &&
+        isSafeNum(d.lastDismissTimeMs, 0, 4102444800000) &&
+        d.claimedStatus is bool &&
+        d.cancelledStatus is bool &&
+        isSafeNum(d.nextEligibleDisplayTimeMs, 0, 4102444800000) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidBonusClaim(d) {
+      return d.keys().hasAll([
+          'userId', 'accountId', 'campaignId', 'label', 'amount', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'userId', 'accountId', 'campaignId', 'label', 'amount', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.userId) &&
+        isOptStr(d.accountId, 40) &&
+        isValidId(d.campaignId) &&
+        isStr(d.label, 1, 120) &&
+        isSafeNum(d.amount, 0, 100000) &&
+        (d.status == 'pending' || d.status == 'approved' || d.status == 'rejected') &&
+        isOptStr(d.adminNote, 240) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidBonusWinner(d) {
+      return d.keys().hasAll(['campaignId', 'displayMask', 'amount', 'createdAt']) &&
+        d.keys().hasOnly(['campaignId', 'displayMask', 'amount', 'createdAt']) &&
+        isValidId(d.campaignId) &&
+        isStr(d.displayMask, 3, 32) &&
+        isSafeNum(d.amount, 0, 100000) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidBonusCounter(d) {
+      return d.keys().hasAll(['campaignId', 'reservedCount', 'approvedCount', 'updatedAt']) &&
+        d.keys().hasOnly(['campaignId', 'reservedCount', 'approvedCount', 'updatedAt']) &&
+        isValidId(d.campaignId) &&
+        isSafeNum(d.reservedCount, 0, 10000000) &&
+        isSafeNum(d.approvedCount, 0, 10000000) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidPlatformConfig(d) {
+      return d.keys().hasAll(['updatedAt']) &&
+        d.keys().hasOnly([
+          'supportName', 'supportOnline', 'supportGreeting', 'supportTelegramLabel',
+          'supportUrl', 'telegramUrl', 'appDownloadUrl', 'iosDownloadUrl',
+          'helpCenterBody', 'announcementBody', 'nagadNumber', 'bkashNumber',
+          'rocketNumber', 'nagadEnabled', 'bkashEnabled', 'rocketEnabled',
+          'dailyBonusEnabled', 'dailyBonusAmounts', 'dailyBonusRules',
+          'dailyBonusTimezone', 'dailyBonusResetHour', 'dailyBonusWindowStart', 'dailyBonusWindowEnd',
+          'dailyBonusCooldownHours', 'dailyBonusMinDeposit', 'dailyBonusMinVipLevel', 'dailyBonusEligibleScope',
+          'defaultLanguage', 'supportedLanguages', 'maintenanceMode', 'maintenanceMessage', 'updatedAt'
+        ]) &&
+        (!('supportName' in d) || isOptStr(d.supportName, 80)) &&
+        (!('supportOnline' in d) || d.supportOnline is bool) &&
+        (!('supportGreeting' in d) || isOptStr(d.supportGreeting, 600)) &&
+        (!('supportTelegramLabel' in d) || isOptStr(d.supportTelegramLabel, 80)) &&
+        (!('supportUrl' in d) || isOptStr(d.supportUrl, 400)) &&
+        (!('telegramUrl' in d) || isOptStr(d.telegramUrl, 400)) &&
+        (!('appDownloadUrl' in d) || isOptStr(d.appDownloadUrl, 400)) &&
+        (!('iosDownloadUrl' in d) || isOptStr(d.iosDownloadUrl, 400)) &&
+        (!('helpCenterBody' in d) || isOptStr(d.helpCenterBody, 2000)) &&
+        (!('announcementBody' in d) || isOptStr(d.announcementBody, 2000)) &&
+        (!('nagadNumber' in d) || isOptStr(d.nagadNumber, 32)) &&
+        (!('bkashNumber' in d) || isOptStr(d.bkashNumber, 32)) &&
+        (!('rocketNumber' in d) || isOptStr(d.rocketNumber, 32)) &&
+        (!('nagadEnabled' in d) || d.nagadEnabled is bool) &&
+        (!('bkashEnabled' in d) || d.bkashEnabled is bool) &&
+        (!('rocketEnabled' in d) || d.rocketEnabled is bool) &&
+        (!('dailyBonusEnabled' in d) || d.dailyBonusEnabled is bool) &&
+        (!('dailyBonusAmounts' in d) || (isBoundedList(d.dailyBonusAmounts, 7) && (d.dailyBonusAmounts.size() == 0 || d.dailyBonusAmounts[0] is int || d.dailyBonusAmounts[0] is float))) &&
+        (!('dailyBonusRules' in d) || isOptStr(d.dailyBonusRules, 1500)) &&
+        (!('dailyBonusTimezone' in d) || isOptStr(d.dailyBonusTimezone, 64)) &&
+        (!('dailyBonusResetHour' in d) || isSafeNum(d.dailyBonusResetHour, 0, 23)) &&
+        (!('dailyBonusWindowStart' in d) || isOptStr(d.dailyBonusWindowStart, 8)) &&
+        (!('dailyBonusWindowEnd' in d) || isOptStr(d.dailyBonusWindowEnd, 8)) &&
+        (!('dailyBonusCooldownHours' in d) || isSafeNum(d.dailyBonusCooldownHours, 0, 168)) &&
+        (!('dailyBonusMinDeposit' in d) || isSafeNum(d.dailyBonusMinDeposit, 0, 100000000)) &&
+        (!('dailyBonusMinVipLevel' in d) || isSafeNum(d.dailyBonusMinVipLevel, 0, 20)) &&
+        (!('dailyBonusEligibleScope' in d) || (d.dailyBonusEligibleScope == 'all_active' || d.dailyBonusEligibleScope == 'deposited' || d.dailyBonusEligibleScope == 'vip_min')) &&
+        (!('defaultLanguage' in d) || (d.defaultLanguage == 'en' || d.defaultLanguage == 'bn')) &&
+        (!('supportedLanguages' in d) || (isBoundedList(d.supportedLanguages, 10) && (d.supportedLanguages.size() == 0 || d.supportedLanguages[0] is string))) &&
+        (!('maintenanceMode' in d) || d.maintenanceMode is bool) &&
+        (!('maintenanceMessage' in d) || isOptStr(d.maintenanceMessage, 500)) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidVipConfig(d) {
+      return d.keys().hasAll(['updatedAt']) &&
+        d.keys().hasOnly(['enabled', 'rulesText', 'unlockPeriodDays', 'levels', 'updatedAt']) &&
+        (!('enabled' in d) || d.enabled is bool) &&
+        (!('rulesText' in d) || isOptStr(d.rulesText, 2500)) &&
+        (!('unlockPeriodDays' in d) || isSafeNum(d.unlockPeriodDays, 0, 365)) &&
+        (!('levels' in d) || (isBoundedList(d.levels, 15) && (d.levels.size() == 0 || d.levels[0] is map))) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidReferralConfig(d) {
+      return d.keys().hasAll(['updatedAt']) &&
+        d.keys().hasOnly([
+          'enabled', 'inviteRewardAmount', 'depositRebatePct', 'bettingRebatePct',
+          'minValidDeposit', 'updateIntervalMinutes', 'rulesText', 'updatedAt'
+        ]) &&
+        (!('enabled' in d) || d.enabled is bool) &&
+        (!('inviteRewardAmount' in d) || isSafeNum(d.inviteRewardAmount, 0, 100000)) &&
+        (!('depositRebatePct' in d) || isSafeNum(d.depositRebatePct, 0, 100)) &&
+        (!('bettingRebatePct' in d) || isSafeNum(d.bettingRebatePct, 0, 100)) &&
+        (!('minValidDeposit' in d) || isSafeNum(d.minValidDeposit, 0, 1000000)) &&
+        (!('updateIntervalMinutes' in d) || isSafeNum(d.updateIntervalMinutes, 1, 1440)) &&
+        (!('rulesText' in d) || isOptStr(d.rulesText, 2000)) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidJackpotConfig(d) {
+      return d.keys().hasAll(['updatedAt']) &&
+        d.keys().hasOnly([
+          'enabled', 'title', 'campaignId', 'logoUrl', 'bannerUrl',
+          'description', 'rulesText', 'prizePoolDisplay', 'rewardAmount',
+          'minDeposit', 'minBet', 'minVipLevel', 'maxClaims',
+          'startsAtMs', 'endsAtMs', 'claimMode', 'updatedAt'
+        ]) &&
+        (!('enabled' in d) || d.enabled is bool) &&
+        (!('title' in d) || isOptStr(d.title, 80)) &&
+        (!('campaignId' in d) || isValidId(d.campaignId)) &&
+        (!('logoUrl' in d) || isOptStr(d.logoUrl, 400)) &&
+        (!('bannerUrl' in d) || isOptStr(d.bannerUrl, 400)) &&
+        (!('description' in d) || isOptStr(d.description, 1000)) &&
+        (!('rulesText' in d) || isOptStr(d.rulesText, 2500)) &&
+        (!('prizePoolDisplay' in d) || isOptStr(d.prizePoolDisplay, 48)) &&
+        (!('rewardAmount' in d) || isSafeNum(d.rewardAmount, 0, 1000000)) &&
+        (!('minDeposit' in d) || isSafeNum(d.minDeposit, 0, 100000000)) &&
+        (!('minBet' in d) || isSafeNum(d.minBet, 0, 100000000)) &&
+        (!('minVipLevel' in d) || isSafeNum(d.minVipLevel, 0, 20)) &&
+        (!('maxClaims' in d) || isSafeNum(d.maxClaims, 0, 10000000)) &&
+        (!('startsAtMs' in d) || isSafeNum(d.startsAtMs, 0, 4102444800000)) &&
+        (!('endsAtMs' in d) || isSafeNum(d.endsAtMs, 0, 4102444800000)) &&
+        (!('claimMode' in d) || (d.claimMode == 'disabled' || d.claimMode == 'manual_review')) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidDemoGamesConfig(d) {
+      return d.keys().hasAll(['games', 'updatedAt']) &&
+        d.keys().hasOnly(['games', 'updatedAt']) &&
+        d.games is map &&
+        d.games.size() <= 120 &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidGameWallet(d) {
+      return d.keys().hasAll([
+          'userId', 'balance', 'totalWagered', 'totalWon', 'totalRounds',
+          'lastBetId', 'lastBetAction', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'userId', 'accountId', 'balance', 'totalWagered', 'totalWon', 'totalRounds',
+          'lastBetId', 'lastBetAction', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.userId) &&
+        (!('accountId' in d) || isOptStr(d.accountId, 40)) &&
+        isSafeNum(d.balance, 0, 100000000) &&
+        isSafeNum(d.totalWagered, 0, 10000000000) &&
+        isSafeNum(d.totalWon, 0, 10000000000) &&
+        isSafeNum(d.totalRounds, 0, 10000000) &&
+        isOptStr(d.lastBetId, 128) &&
+        (d.lastBetAction == 'init' || d.lastBetAction == 'place' || d.lastBetAction == 'settle' || d.lastBetAction == 'reset' || d.lastBetAction == 'admin_adjust') &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidGameBet(d) {
+      return d.keys().hasAll([
+          'userId', 'gameSlug', 'gameTitle', 'provider',
+          'betAmount', 'multiplier', 'payout', 'net',
+          'balanceBefore', 'balanceAfter', 'status',
+          'outcomeLabel', 'clientSeed', 'roundHash',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'userId', 'accountId', 'gameSlug', 'gameTitle', 'provider',
+          'betAmount', 'multiplier', 'payout', 'net',
+          'balanceBefore', 'balanceAfter', 'status',
+          'outcomeLabel', 'clientSeed', 'roundHash',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.userId) &&
+        (!('accountId' in d) || isOptStr(d.accountId, 40)) &&
+        isOptStr(d.gameSlug, 64) && d.gameSlug.size() >= 1 &&
+        isOptStr(d.gameTitle, 80) && d.gameTitle.size() >= 1 &&
+        isOptStr(d.provider, 40) &&
+        isSafeNum(d.betAmount, 1, 500000) &&
+        isSafeNum(d.multiplier, 0, 120) &&
+        isSafeNum(d.payout, 0, 60000000) &&
+        isSafeNum(d.net, -500000, 60000000) &&
+        isSafeNum(d.balanceBefore, 0, 100000000) &&
+        isSafeNum(d.balanceAfter, 0, 100000000) &&
+        (d.status == 'pending' || d.status == 'won' || d.status == 'lost' || d.status == 'refunded') &&
+        isOptStr(d.outcomeLabel, 160) &&
+        isOptStr(d.clientSeed, 80) &&
+        isOptStr(d.roundHash, 128) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidJackpotClaim(d) {
+      return d.keys().hasAll([
+          'userId', 'accountId', 'campaignId', 'campaignTitle', 'amount',
+          'snapshotDeposit', 'snapshotBet', 'snapshotVip',
+          'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().hasOnly([
+          'userId', 'accountId', 'campaignId', 'campaignTitle', 'amount',
+          'snapshotDeposit', 'snapshotBet', 'snapshotVip',
+          'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(d.userId) &&
+        isOptStr(d.accountId, 40) &&
+        isValidId(d.campaignId) &&
+        isStr(d.campaignTitle, 1, 80) &&
+        isSafeNum(d.amount, 0.01, 1000000) &&
+        isSafeNum(d.snapshotDeposit, 0, 100000000) &&
+        isSafeNum(d.snapshotBet, 0, 100000000) &&
+        isSafeNum(d.snapshotVip, 0, 20) &&
+        (d.status == 'pending' || d.status == 'approved' || d.status == 'rejected') &&
+        isOptStr(d.adminNote, 240) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidSupportChat(d) {
+      return d.keys().hasAll(['userId', 'accountId', 'displayName', 'lastMessage', 'lastSenderRole', 'unreadForAdmin', 'updatedAt']) &&
+        d.keys().hasOnly(['userId', 'accountId', 'displayName', 'lastMessage', 'lastSenderRole', 'unreadForAdmin', 'unreadForUser', 'updatedAt']) &&
+        isValidId(d.userId) &&
+        isOptStr(d.accountId, 40) &&
+        isOptStr(d.displayName, 80) &&
+        isOptStr(d.lastMessage, 300) &&
+        (d.lastSenderRole == 'user' || d.lastSenderRole == 'admin') &&
+        d.unreadForAdmin is bool &&
+        (!('unreadForUser' in d) || d.unreadForUser is bool) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(d) {
+      return d.keys().hasAll(['senderId', 'senderRole', 'senderName', 'text', 'createdAt']) &&
+        d.keys().hasOnly(['senderId', 'senderRole', 'senderName', 'text', 'createdAt']) &&
+        isValidId(d.senderId) &&
+        (d.senderRole == 'user' || d.senderRole == 'admin') &&
+        isOptStr(d.senderName, 80) &&
+        isStr(d.text, 1, 1000) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidBettingRecord(d) {
+      return d.keys().hasAll(['userId', 'gameTitle', 'provider', 'betAmount', 'payoutAmount', 'status', 'roundRef', 'date', 'createdAt']) &&
+        d.keys().hasOnly(['userId', 'gameTitle', 'provider', 'betAmount', 'payoutAmount', 'status', 'roundRef', 'date', 'createdAt']) &&
+        isValidId(d.userId) &&
+        isStr(d.gameTitle, 1, 120) &&
+        isOptStr(d.provider, 60) &&
+        isSafeNum(d.betAmount, 0, 100000000) &&
+        isSafeNum(d.payoutAmount, 0, 100000000) &&
+        (d.status == 'settled' || d.status == 'pending' || d.status == 'void') &&
+        isOptStr(d.roundRef, 64) &&
+        isStr(d.date, 4, 24) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidVipHistory(d) {
+      return d.keys().hasAll(['userId', 'accountId', 'type', 'fromLevel', 'toLevel', 'amount', 'note', 'date', 'createdAt']) &&
+        d.keys().hasOnly(['userId', 'accountId', 'type', 'fromLevel', 'toLevel', 'amount', 'note', 'date', 'createdAt']) &&
+        isValidId(d.userId) &&
+        isOptStr(d.accountId, 40) &&
+        (d.type == 'upgrade' || d.type == 'salary') &&
+        isSafeNum(d.fromLevel, 0, 20) &&
+        isSafeNum(d.toLevel, 0, 20) &&
+        isSafeNum(d.amount, 0, 10000000) &&
+        isOptStr(d.note, 240) &&
+        isStr(d.date, 4, 24) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidReferralRecord(d) {
+      return d.keys().hasAll(['referrerId', 'inviteeMask', 'registeredDate', 'status', 'rewardType', 'depositTotal', 'rewardEarned', 'createdAt']) &&
+        d.keys().hasOnly(['referrerId', 'inviteeMask', 'registeredDate', 'status', 'rewardType', 'depositTotal', 'rewardEarned', 'createdAt']) &&
+        isValidId(d.referrerId) &&
+        isStr(d.inviteeMask, 2, 40) &&
+        isStr(d.registeredDate, 4, 24) &&
+        (d.status == 'registered' || d.status == 'valid' || d.status == 'deposited') &&
+        (d.rewardType == 'invitation' || d.rewardType == 'achievement' || d.rewardType == 'deposit_rebate' || d.rewardType == 'betting_rebate') &&
+        isSafeNum(d.depositTotal, 0, 100000000) &&
+        isSafeNum(d.rewardEarned, 0, 10000000) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidDepositTrxLock(d) {
+      return d.keys().hasAll(['userId', 'depositId', 'method', 'createdAt']) &&
+        d.keys().hasOnly(['userId', 'depositId', 'method', 'createdAt']) &&
+        isValidId(d.userId) &&
+        isValidId(d.depositId) &&
+        isStr(d.method, 1, 40) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(d) {
+      return d.keys().hasAll(['adminUid', 'adminEmail', 'action', 'targetType', 'targetId', 'note', 'createdAt']) &&
+        d.keys().hasOnly(['adminUid', 'adminEmail', 'action', 'targetType', 'targetId', 'note', 'createdAt']) &&
+        isValidId(d.adminUid) &&
+        isOptStr(d.adminEmail, 120) &&
+        isStr(d.action, 1, 80) &&
+        isStr(d.targetType, 1, 40) &&
+        isOptStr(d.targetId, 128) &&
+        isOptStr(d.note, 300) &&
+        d.createdAt is timestamp;
+    }
+
+    // ===== COLLECTIONS =====
+    // Connectivity probe doc (read-only)
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    // Admin RBAC markers (Owner-only write prevents staff admins from escalating or removing admins)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) && isBootstrappedAdmin() && isValidAdminMarker(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(adminId) && isBootstrappedAdmin() && isValidAdminMarker(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(adminId) && isBootstrappedAdmin();
+    }
+
+    // User Profiles (no PII stored here; PII isolated in private subcollection)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isSignedIn() && isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().role == 'user' &&
+        incoming().balance == 0 &&
+        (!('heldBalance' in incoming()) || incoming().heldBalance == 0) &&
+        (!('vipLevel' in incoming()) || incoming().vipLevel == 0) &&
+        (!('accountStatus' in incoming()) || incoming().accountStatus == 'active') &&
+        (!('walletHold' in incoming()) || incoming().walletHold == false) &&
+        (!('withdrawBlocked' in incoming()) || incoming().withdrawBlocked == false) &&
+        (!('referredBy' in incoming()) || incoming().referredBy != incoming().inviteCode) &&
+        incoming().referralsCount == 0 &&
+        incoming().rescueLoss == 0 &&
+        incoming().rescueClaimable == 0 &&
+        incoming().temuTotal == 0 &&
+        incoming().claimedDays.size() == 0 &&
+        incoming().claimedMilestones.size() == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isBootstrappedAdmin() ||
+          (isAdmin() && incoming().role == existing().role) ||
+          (isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'securityFlags', 'updatedAt'])) ||
+          // Atomic Withdrawal Hold Action: user may only shift exact funds DOWN from balance -> heldBalance when creating a matching pending withdrawal
+          (isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'heldBalance', 'lastHoldWdId', 'updatedAt']) &&
+            (!('accountStatus' in existing()) || existing().accountStatus == 'active') &&
+            (!('walletHold' in existing()) || existing().walletHold == false) &&
+            (!('withdrawBlocked' in existing()) || existing().withdrawBlocked == false) &&
+            incoming().balance >= 0 &&
+            incoming().balance < existing().balance &&
+            ('heldBalance' in incoming()) &&
+            (
+              (!('heldBalance' in existing()) &&
+                incoming().heldBalance == (existing().balance - incoming().balance)) ||
+              (('heldBalance' in existing()) &&
+                incoming().heldBalance == (existing().heldBalance + (existing().balance - incoming().balance)))
+            ) &&
+            ('lastHoldWdId' in incoming()) &&
+            isValidId(incoming().lastHoldWdId) &&
+            !exists(/databases/$(database)/documents/withdrawals/$(incoming().lastHoldWdId)) &&
+            existsAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastHoldWdId)) &&
+            getAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastHoldWdId)).data.userId == userId &&
+            getAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastHoldWdId)).data.status == 'pending' &&
+            getAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastHoldWdId)).data.amount == (existing().balance - incoming().balance)) ||
+          // Atomic Automatic Daily Bonus Self-Credit: strictly tied to a brand-new verified dailyBonusClaims/{uid}_{dayEpoch} doc
+          (isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'claimedDays', 'lastDailyBonusKey', 'lastDailyBonusAtMs', 'updatedAt']) &&
+            (!('accountStatus' in existing()) || existing().accountStatus == 'active') &&
+            (!('walletHold' in existing()) || existing().walletHold == false) &&
+            ('lastDailyBonusKey' in incoming()) &&
+            isValidId(incoming().lastDailyBonusKey) &&
+            ('lastDailyBonusAtMs' in incoming()) &&
+            incoming().lastDailyBonusAtMs >= request.time.toMillis() - 120000 &&
+            incoming().lastDailyBonusAtMs <= request.time.toMillis() + 120000 &&
+            !exists(/databases/$(database)/documents/dailyBonusClaims/$(incoming().lastDailyBonusKey)) &&
+            existsAfter(/databases/$(database)/documents/dailyBonusClaims/$(incoming().lastDailyBonusKey)) &&
+            getAfter(/databases/$(database)/documents/dailyBonusClaims/$(incoming().lastDailyBonusKey)).data.userId == userId &&
+            getAfter(/databases/$(database)/documents/dailyBonusClaims/$(incoming().lastDailyBonusKey)).data.status == 'approved' &&
+            incoming().balance > existing().balance &&
+            incoming().balance == existing().balance + getAfter(/databases/$(database)/documents/dailyBonusClaims/$(incoming().lastDailyBonusKey)).data.amount)
+        );
+      allow delete: if isValidId(userId) && isBootstrappedAdmin();
+
+      // Isolated PII & bound wallet numbers
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin();
+        allow create: if isValidId(userId) && docId == 'info' && isSignedIn() &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == userId &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && docId == 'info' && isSignedIn() &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'email', 'phone', 'countryCode', 'realName', 'withdrawName',
+            'birthday', 'idNumber', 'bkashNumber', 'nagadNumber',
+            'txPinSet', 'txPwdHash', 'txPwdSalt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && docId == 'info' && isAdmin();
+      }
+
+      // Per-user Bonus Popup lifecycle status (cross-device persistence)
+      match /popupStatus/{campaignId} {
+        allow get: if isValidId(userId) && isValidId(campaignId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+        allow create: if isValidId(userId) && isValidId(campaignId) && isSignedIn() &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidPopupStatus(incoming()) &&
+          incoming().uid == userId &&
+          incoming().campaignId == campaignId &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            incoming().claimedStatus == false ||
+            existsAfter(/databases/$(database)/documents/bonusClaims/$(campaignId + '_' + userId))
+          );
+        allow update: if isValidId(userId) && isValidId(campaignId) && isSignedIn() &&
+          isValidPopupStatus(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().campaignId == existing().campaignId &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'firstViewedAtMs', 'dismissCount', 'lastDismissTimeMs',
+                'claimedStatus', 'cancelledStatus', 'nextEligibleDisplayTimeMs', 'updatedAt'
+              ]) &&
+              (incoming().claimedStatus == existing().claimedStatus ||
+                (incoming().claimedStatus == true && existsAfter(/databases/$(database)/documents/bonusClaims/$(campaignId + '_' + userId)))))
+          );
+        allow delete: if isValidId(userId) && isValidId(campaignId) && isAdmin();
+      }
+    }
+
+    // Deposit Requests (enforces atomic global TrxID uniqueness via depositTrxLocks)
+    match /deposits/{depositId} {
+      allow get: if isValidId(depositId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(depositId) && isSignedIn() &&
+        isValidDeposit(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        (!('accountStatus' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active') &&
+        ('trxLockKey' in incoming()) &&
+        !exists(/databases/$(database)/documents/depositTrxLocks/$(incoming().trxLockKey)) &&
+        existsAfter(/databases/$(database)/documents/depositTrxLocks/$(incoming().trxLockKey)) &&
+        getAfter(/databases/$(database)/documents/depositTrxLocks/$(incoming().trxLockKey)).data.depositId == depositId &&
+        getAfter(/databases/$(database)/documents/depositTrxLocks/$(incoming().trxLockKey)).data.userId == request.auth.uid;
+      allow update: if isValidId(depositId) && isSignedIn() && isValidDeposit(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existing().status == 'pending' &&
+        (incoming().status == 'approved' || incoming().status == 'rejected') &&
+        incoming().amount == existing().amount &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'trxId', 'updatedAt']);
+      allow delete: if isValidId(depositId) && isBootstrappedAdmin();
+    }
+
+    // Global Duplicate TrxID Reservation Locks (Owner-only delete prevents replay attacks)
+    match /depositTrxLocks/{trxKey} {
+      allow get: if isValidId(trxKey) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin();
+      allow create: if isValidId(trxKey) && isSignedIn() &&
+        isValidDepositTrxLock(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        !exists(/databases/$(database)/documents/depositTrxLocks/$(trxKey)) &&
+        existsAfter(/databases/$(database)/documents/deposits/$(incoming().depositId)) &&
+        getAfter(/databases/$(database)/documents/deposits/$(incoming().depositId)).data.userId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/deposits/$(incoming().depositId)).data.trxLockKey == trxKey;
+      allow update: if false;
+      allow delete: if isValidId(trxKey) && isBootstrappedAdmin();
+    }
+
+    // Withdrawal Requests (enforces account hold checks + atomic balance->heldBalance reservation)
+    match /withdrawals/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(withdrawalId) && isSignedIn() &&
+        isValidWithdrawal(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        (!('accountStatus' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active') &&
+        (!('walletHold' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletHold == false) &&
+        (!('withdrawBlocked' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.withdrawBlocked == false) &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)/private/info) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)/private/info).data.txPinSet == true &&
+        ('txPwdHash' in get(/databases/$(database)/documents/users/$(request.auth.uid)/private/info).data) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)/private/info).data.txPwdHash.size() >= 32 &&
+        ('txPwdSalt' in get(/databases/$(database)/documents/users/$(request.auth.uid)/private/info).data) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)/private/info).data.txPwdSalt.size() >= 16 &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance >= incoming().amount &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastHoldWdId == withdrawalId &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.heldBalance >= incoming().amount;
+      allow update: if isValidId(withdrawalId) && isSignedIn() && isValidWithdrawal(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existing().status == 'pending' &&
+        (incoming().status == 'approved' || incoming().status == 'rejected') &&
+        incoming().amount == existing().amount &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(withdrawalId) && isBootstrappedAdmin();
+    }
+
+    // Reward Claims (Daily, Free Bonus, Milestone, Voucher, Red Envelope, Rescue Fund, VIP Upgrade)
+    match /rewardClaims/{claimId} {
+      allow get: if isValidId(claimId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(claimId) && isSignedIn() &&
+        isValidRewardClaim(incoming()) &&
+        !exists(/databases/$(database)/documents/rewardClaims/$(claimId)) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        (!('accountStatus' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active') &&
+        isDailyBonusAllowed(incoming());
+      allow update: if isValidId(claimId) && isSignedIn() && isValidRewardClaim(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existing().status == 'pending' &&
+        (incoming().status == 'approved' || incoming().status == 'rejected') &&
+        incoming().amount == existing().amount &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(claimId) && isBootstrappedAdmin();
+    }
+
+    // Bonus Popup Claims (Deterministic ID {campaignId}_{uid} + atomic slot reservation)
+    match /bonusClaims/{claimId} {
+      allow get: if isValidId(claimId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(claimId) && isSignedIn() &&
+        isValidBonusClaim(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        claimId == incoming().campaignId + '_' + request.auth.uid &&
+        !exists(/databases/$(database)/documents/bonusClaims/$(claimId)) &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        exists(/databases/$(database)/documents/config/bonusPopup) &&
+        get(/databases/$(database)/documents/config/bonusPopup).data.enabled == true &&
+        get(/databases/$(database)/documents/config/bonusPopup).data.campaignId == incoming().campaignId &&
+        request.time.toMillis() < get(/databases/$(database)/documents/config/bonusPopup).data.endTimeMs &&
+        incoming().amount == get(/databases/$(database)/documents/config/bonusPopup).data.rewardAmount &&
+        existsAfter(/databases/$(database)/documents/bonusCounters/$(incoming().campaignId)) &&
+        (
+          (
+            !exists(/databases/$(database)/documents/bonusCounters/$(incoming().campaignId)) &&
+            getAfter(/databases/$(database)/documents/bonusCounters/$(incoming().campaignId)).data.reservedCount == 1 &&
+            getAfter(/databases/$(database)/documents/bonusCounters/$(incoming().campaignId)).data.approvedCount == 0
+          ) ||
+          (
+            exists(/databases/$(database)/documents/bonusCounters/$(incoming().campaignId)) &&
+            getAfter(/databases/$(database)/documents/bonusCounters/$(incoming().campaignId)).data.reservedCount ==
+              get(/databases/$(database)/documents/bonusCounters/$(incoming().campaignId)).data.reservedCount + 1
+          )
+        ) &&
+        (
+          !('maxClaims' in get(/databases/$(database)/documents/config/bonusPopup).data) ||
+          get(/databases/$(database)/documents/config/bonusPopup).data.maxClaims == 0 ||
+          getAfter(/databases/$(database)/documents/bonusCounters/$(incoming().campaignId)).data.reservedCount <=
+            get(/databases/$(database)/documents/config/bonusPopup).data.maxClaims
+        );
+      allow update: if isValidId(claimId) && isSignedIn() && isValidBonusClaim(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().campaignId == existing().campaignId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existing().status == 'pending' &&
+        (incoming().status == 'approved' || incoming().status == 'rejected') &&
+        incoming().amount == existing().amount &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(claimId) && isBootstrappedAdmin();
+    }
+
+    // Bonus Campaign Atomic Slot Counters (prevents pending queue from exceeding maxClaims)
+    match /bonusCounters/{campaignId} {
+      allow get: if isValidId(campaignId);
+      allow list: if isAdmin();
+      allow create: if isValidId(campaignId) && isSignedIn() && isValidBonusCounter(incoming()) &&
+        incoming().campaignId == campaignId &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().reservedCount == 1 &&
+            incoming().approvedCount == 0 &&
+            exists(/databases/$(database)/documents/config/bonusPopup) &&
+            get(/databases/$(database)/documents/config/bonusPopup).data.enabled == true &&
+            get(/databases/$(database)/documents/config/bonusPopup).data.campaignId == campaignId &&
+            request.time.toMillis() < get(/databases/$(database)/documents/config/bonusPopup).data.endTimeMs &&
+            (
+              !('maxClaims' in get(/databases/$(database)/documents/config/bonusPopup).data) ||
+              get(/databases/$(database)/documents/config/bonusPopup).data.maxClaims == 0 ||
+              1 <= get(/databases/$(database)/documents/config/bonusPopup).data.maxClaims
+            ) &&
+            !exists(/databases/$(database)/documents/bonusClaims/$(campaignId + '_' + request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/bonusClaims/$(campaignId + '_' + request.auth.uid))
+          )
+        );
+      allow update: if isValidId(campaignId) && isSignedIn() && isValidBonusCounter(incoming()) &&
+        incoming().campaignId == existing().campaignId &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['reservedCount', 'updatedAt']) &&
+            incoming().reservedCount == existing().reservedCount + 1 &&
+            incoming().approvedCount == existing().approvedCount &&
+            exists(/databases/$(database)/documents/config/bonusPopup) &&
+            get(/databases/$(database)/documents/config/bonusPopup).data.enabled == true &&
+            get(/databases/$(database)/documents/config/bonusPopup).data.campaignId == campaignId &&
+            request.time.toMillis() < get(/databases/$(database)/documents/config/bonusPopup).data.endTimeMs &&
+            (
+              !('maxClaims' in get(/databases/$(database)/documents/config/bonusPopup).data) ||
+              get(/databases/$(database)/documents/config/bonusPopup).data.maxClaims == 0 ||
+              incoming().reservedCount <= get(/databases/$(database)/documents/config/bonusPopup).data.maxClaims
+            ) &&
+            !exists(/databases/$(database)/documents/bonusClaims/$(campaignId + '_' + request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/bonusClaims/$(campaignId + '_' + request.auth.uid))
+          )
+        );
+      allow delete: if isValidId(campaignId) && isAdmin();
+    }
+
+    // Public Anonymized Bonus Winners Feed (Zero PII)
+    match /bonusWinners/{winnerId} {
+      allow get: if isValidId(winnerId);
+      allow list: if true;
+      allow create: if isValidId(winnerId) && isSignedIn() && isAdmin() && isValidBonusWinner(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(winnerId) && isSignedIn() && isAdmin() && isValidBonusWinner(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayMask', 'amount']);
+      allow delete: if isValidId(winnerId) && isAdmin();
+    }
+
+    // Jackpot Reward Claims (one claim per user per campaign; server/rules verified pending creation, admin review)
+    match /jackpotClaims/{claimId} {
+      allow get: if isValidId(claimId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(claimId) && isSignedIn() &&
+        isValidJackpotClaim(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        claimId == incoming().campaignId + '_' + request.auth.uid &&
+        !exists(/databases/$(database)/documents/jackpotClaims/$(claimId)) &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        (!('accountStatus' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active') &&
+        exists(/databases/$(database)/documents/config/jackpot) &&
+        get(/databases/$(database)/documents/config/jackpot).data.enabled == true &&
+        get(/databases/$(database)/documents/config/jackpot).data.claimMode == 'manual_review' &&
+        get(/databases/$(database)/documents/config/jackpot).data.campaignId == incoming().campaignId &&
+        incoming().amount == get(/databases/$(database)/documents/config/jackpot).data.rewardAmount &&
+        (
+          !('startsAtMs' in get(/databases/$(database)/documents/config/jackpot).data) ||
+          get(/databases/$(database)/documents/config/jackpot).data.startsAtMs == 0 ||
+          request.time.toMillis() >= get(/databases/$(database)/documents/config/jackpot).data.startsAtMs
+        ) &&
+        (
+          !('endsAtMs' in get(/databases/$(database)/documents/config/jackpot).data) ||
+          get(/databases/$(database)/documents/config/jackpot).data.endsAtMs == 0 ||
+          request.time.toMillis() <= get(/databases/$(database)/documents/config/jackpot).data.endsAtMs
+        ) &&
+        (
+          !('minVipLevel' in get(/databases/$(database)/documents/config/jackpot).data) ||
+          get(/databases/$(database)/documents/config/jackpot).data.minVipLevel == 0 ||
+          (('vipLevel' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.vipLevel >= get(/databases/$(database)/documents/config/jackpot).data.minVipLevel)
+        );
+      allow update: if isValidId(claimId) && isSignedIn() && isValidJackpotClaim(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().campaignId == existing().campaignId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existing().status == 'pending' &&
+        (incoming().status == 'approved' || incoming().status == 'rejected') &&
+        incoming().amount == existing().amount &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(claimId) && isBootstrappedAdmin();
+    }
+
+    // Public Anonymized Jackpot Winners Feed (Zero PII; only written by Admin on claim approval)
+    match /jackpotWinners/{winnerId} {
+      allow get: if isValidId(winnerId);
+      allow list: if true;
+      allow create: if isValidId(winnerId) && isSignedIn() && isAdmin() && isValidBonusWinner(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(winnerId) && isAdmin();
+    }
+
+    // Automatic Daily Bonus Claims (deterministic {uid}_{dayEpoch} server-day lock + exact atomic wallet credit)
+    match /dailyBonusClaims/{claimId} {
+      allow get: if isValidId(claimId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(claimId) && isSignedIn() &&
+        isValidDailyBonusClaim(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().dayEpoch * 86400000 <= request.time.toMillis() &&
+        request.time.toMillis() < (incoming().dayEpoch + 1) * 86400000 &&
+        claimId == request.auth.uid + '_' + string(incoming().dayEpoch) &&
+        !exists(/databases/$(database)/documents/dailyBonusClaims/$(claimId)) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        (!('accountStatus' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active') &&
+        (!('walletHold' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletHold == false) &&
+        (!exists(/databases/$(database)/documents/config/platform) ||
+          !('dailyBonusEnabled' in get(/databases/$(database)/documents/config/platform).data) ||
+          get(/databases/$(database)/documents/config/platform).data.dailyBonusEnabled == true) &&
+        (
+          !exists(/databases/$(database)/documents/config/platform) ||
+          !('dailyBonusMinVipLevel' in get(/databases/$(database)/documents/config/platform).data) ||
+          get(/databases/$(database)/documents/config/platform).data.dailyBonusMinVipLevel == 0 ||
+          (('vipLevel' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.vipLevel >= get(/databases/$(database)/documents/config/platform).data.dailyBonusMinVipLevel)
+        ) &&
+        (
+          !exists(/databases/$(database)/documents/config/platform) ||
+          !('dailyBonusCooldownHours' in get(/databases/$(database)/documents/config/platform).data) ||
+          get(/databases/$(database)/documents/config/platform).data.dailyBonusCooldownHours == 0 ||
+          !('lastDailyBonusAtMs' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+          request.time.toMillis() >= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastDailyBonusAtMs + get(/databases/$(database)/documents/config/platform).data.dailyBonusCooldownHours * 3600000
+        ) &&
+        isValidAutoDailyBonusAmount(incoming().dayNumber, incoming().amount) &&
+        incoming().balanceBefore == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance &&
+        incoming().balanceAfter == incoming().balanceBefore + incoming().amount &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance == incoming().balanceAfter &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastDailyBonusKey == claimId &&
+        incoming().txRef == 'DB_' + claimId &&
+        existsAfter(/databases/$(database)/documents/transactions/$(incoming().txRef));
+      allow update: if false;
+      allow delete: if isValidId(claimId) && isBootstrappedAdmin();
+    }
+
+    // Immutable Daily Bonus Monitoring Logs (both credited and rejected attempts)
+    match /dailyBonusLogs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(logId) && isSignedIn() &&
+        isValidDailyBonusLog(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time && (
+          incoming().status == 'rejected' ||
+          (
+            incoming().status == 'approved' &&
+            existsAfter(/databases/$(database)/documents/dailyBonusClaims/$(incoming().claimKey)) &&
+            incoming().amount == getAfter(/databases/$(database)/documents/dailyBonusClaims/$(incoming().claimKey)).data.amount
+          )
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Transaction Ledger (Read by owner/admin; managed by admin or atomic Daily Bonus auto-credit)
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(txId) && isSignedIn() && isValidTransaction(incoming()) && incoming().createdAt == request.time && (
+        isAdmin() ||
+        (
+          incoming().userId == request.auth.uid &&
+          incoming().type == 'Bonus' &&
+          incoming().status == 'approved' &&
+          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          ('lastDailyBonusKey' in getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data) &&
+          txId == 'DB_' + getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastDailyBonusKey &&
+          !exists(/databases/$(database)/documents/dailyBonusClaims/$(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastDailyBonusKey)) &&
+          existsAfter(/databases/$(database)/documents/dailyBonusClaims/$(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastDailyBonusKey)) &&
+          getAfter(/databases/$(database)/documents/dailyBonusClaims/$(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastDailyBonusKey)).data.userId == request.auth.uid &&
+          incoming().amount == getAfter(/databases/$(database)/documents/dailyBonusClaims/$(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastDailyBonusKey)).data.amount
+        )
+      );
+      allow update: if isValidId(txId) && isSignedIn() && isAdmin() && isValidTransaction(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().ref == existing().ref &&
+        incoming().type == existing().type &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'status', 'date']);
+      allow delete: if isValidId(txId) && isBootstrappedAdmin();
+    }
+
+    // Public Promotions CMS
+    match /promotions/{promoId} {
+      allow get: if isValidId(promoId);
+      allow list: if true;
+      allow create: if isValidId(promoId) && isSignedIn() && isAdmin() && isValidPromotion(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(promoId) && isSignedIn() && isAdmin() && isValidPromotion(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'cat', 'bannerUrl', 'bannerFile', 'bannerVb', 'bannerHt', 'desc', 'active', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(promoId) && isAdmin();
+    }
+
+    // Public Notifications CMS
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId);
+      allow list: if true;
+      allow create: if isValidId(notifId) && isSignedIn() && isAdmin() && isValidNotification(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(notifId) && isSignedIn() && isAdmin() && isValidNotification(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'date', 'full', 'active', 'updatedAt']);
+      allow delete: if isValidId(notifId) && isAdmin();
+    }
+
+    // Public Vouchers CMS
+    match /vouchers/{voucherId} {
+      allow get: if isValidId(voucherId);
+      allow list: if true;
+      allow create: if isValidId(voucherId) && isSignedIn() && isAdmin() && isValidVoucher(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(voucherId) && isSignedIn() && isAdmin() && isValidVoucher(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'shortTitle', 'date', 'color', 'desc', 'secs', 'active', 'updatedAt']);
+      allow delete: if isValidId(voucherId) && isAdmin();
+    }
+
+    // Public App Config & Dedicated Feature Configs (Owner-only full control; staff admins may only increment bonusPopup.claimsCount on review)
+    match /config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create: if isValidId(configId) && isSignedIn() && isBootstrappedAdmin() &&
+        incoming().updatedAt == request.time && (
+          ((configId == 'app' || configId == 'bonusPopup') && isValidAppConfig(incoming())) ||
+          (configId == 'platform' && isValidPlatformConfig(incoming())) ||
+          (configId == 'vip' && isValidVipConfig(incoming())) ||
+          (configId == 'referral' && isValidReferralConfig(incoming())) ||
+          (configId == 'jackpot' && isValidJackpotConfig(incoming())) ||
+          (configId == 'demoGames' && isValidDemoGamesConfig(incoming()))
+        );
+      allow update: if isValidId(configId) && isSignedIn() &&
+        incoming().updatedAt == request.time && (
+          (isBootstrappedAdmin() && (
+            ((configId == 'app' || configId == 'bonusPopup') && isValidAppConfig(incoming())) ||
+            (configId == 'platform' && isValidPlatformConfig(incoming())) ||
+            (configId == 'vip' && isValidVipConfig(incoming())) ||
+            (configId == 'referral' && isValidReferralConfig(incoming())) ||
+            (configId == 'jackpot' && isValidJackpotConfig(incoming())) ||
+            (configId == 'demoGames' && isValidDemoGamesConfig(incoming()))
+          )) ||
+          (configId == 'bonusPopup' && isAdmin() && isValidAppConfig(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimsCount', 'updatedAt']))
+        );
+      allow delete: if isValidId(configId) && isBootstrappedAdmin();
+    }
+
+    // Customer Service Support Chats (owner + admin only)
+    match /supportChats/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isSignedIn() &&
+        (isOwner(userId) || isAdmin()) &&
+        isValidSupportChat(incoming()) &&
+        incoming().userId == userId &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (incoming().lastSenderRole == 'user' && incoming().unreadForAdmin == true));
+      allow update: if isValidId(userId) && isSignedIn() &&
+        (isOwner(userId) || isAdmin()) &&
+        isValidSupportChat(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() ||
+          (incoming().lastSenderRole == 'user' && incoming().unreadForAdmin == true) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['unreadForUser', 'updatedAt']) && incoming().unreadForUser == false));
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /messages/{msgId} {
+        allow get: if isValidId(userId) && isValidId(msgId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(msgId) && isSignedIn() &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidSupportMessage(incoming()) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time && (
+            (isAdmin() && incoming().senderRole == 'admin') ||
+            (isOwner(userId) && incoming().senderRole == 'user')
+          );
+        allow update: if isValidId(userId) && isValidId(msgId) && isAdmin() &&
+          isValidSupportMessage(incoming()) &&
+          incoming().senderId == existing().senderId &&
+          incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(userId) && isValidId(msgId) && isAdmin();
+      }
+    }
+
+    // Betting Records (owner/admin read; admin/server write)
+    match /bettingRecords/{recordId} {
+      allow get: if isValidId(recordId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(recordId) && isAdmin() && isValidBettingRecord(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(recordId) && isAdmin() && isValidBettingRecord(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // Cloud-synced Virtual Game Wallets (PTS) — isolated from real BDT deposit/withdrawal balance
+    // Clean start: new wallets ALWAYS start at 0 (no seeded starter demo points). Only Admin may adjust/credit.
+    match /gameWallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isSignedIn() &&
+        isValidGameWallet(incoming()) &&
+        incoming().userId == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) &&
+            incoming().balance == 0 &&
+            incoming().totalWagered == 0 &&
+            incoming().totalWon == 0 &&
+            incoming().totalRounds == 0 &&
+            incoming().lastBetId == '' &&
+            incoming().lastBetAction == 'init')
+        );
+      allow update: if isValidId(userId) && isSignedIn() &&
+        isValidGameWallet(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().lastBetAction == 'admin_adjust') ||
+          (isOwner(userId) && incoming().lastBetAction == 'place' &&
+            isValidId(incoming().lastBetId) &&
+            incoming().lastBetId != existing().lastBetId &&
+            !exists(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)) &&
+            getAfter(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)).data.userId == userId &&
+            getAfter(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)).data.status == 'pending' &&
+            incoming().balance < existing().balance &&
+            math.abs((existing().balance - incoming().balance) - getAfter(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)).data.betAmount) < 0.02 &&
+            math.abs((incoming().totalWagered - existing().totalWagered) - getAfter(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)).data.betAmount) < 0.02 &&
+            incoming().totalWon == existing().totalWon &&
+            incoming().totalRounds == existing().totalRounds) ||
+          (isOwner(userId) && incoming().lastBetAction == 'settle' &&
+            isValidId(incoming().lastBetId) &&
+            exists(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)) &&
+            get(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)).data.userId == userId &&
+            get(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)).data.status == 'pending' &&
+            (getAfter(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)).data.status == 'won' ||
+              getAfter(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)).data.status == 'lost') &&
+            math.abs((incoming().balance - existing().balance) - getAfter(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)).data.payout) < 0.02 &&
+            math.abs((incoming().totalWon - existing().totalWon) - getAfter(/databases/$(database)/documents/gameBets/$(incoming().lastBetId)).data.payout) < 0.02 &&
+            incoming().totalWagered == existing().totalWagered &&
+            incoming().totalRounds == existing().totalRounds + 1)
+        );
+      allow delete: if isValidId(userId) && isBootstrappedAdmin();
+    }
+
+    // Two-phase Atomic Game Bet Ledger (place -> pending, settle -> won | lost once)
+    match /gameBets/{betId} {
+      allow get: if isValidId(betId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(betId) && isSignedIn() &&
+        isValidGameBet(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().multiplier == 0 &&
+        incoming().payout == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        getAfter(/databases/$(database)/documents/gameWallets/$(request.auth.uid)).data.lastBetAction == 'place' &&
+        getAfter(/databases/$(database)/documents/gameWallets/$(request.auth.uid)).data.lastBetId == betId;
+      allow update: if isValidId(betId) && isSignedIn() &&
+        isValidGameBet(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().gameSlug == existing().gameSlug &&
+        incoming().gameTitle == existing().gameTitle &&
+        incoming().provider == existing().provider &&
+        incoming().betAmount == existing().betAmount &&
+        incoming().clientSeed == existing().clientSeed &&
+        incoming().balanceBefore == existing().balanceBefore &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status == 'pending' && (
+          (isAdmin() && incoming().status == 'refunded') ||
+          (incoming().userId == request.auth.uid &&
+            (incoming().status == 'won' || incoming().status == 'lost') &&
+            ((incoming().status == 'won' && incoming().payout > 0 && incoming().multiplier > 0) ||
+              (incoming().status == 'lost' && incoming().payout == 0 && incoming().multiplier == 0)) &&
+            math.abs(incoming().payout - (existing().betAmount * incoming().multiplier)) < 0.05 &&
+            math.abs(incoming().net - (incoming().payout - existing().betAmount)) < 0.05 &&
+            getAfter(/databases/$(database)/documents/gameWallets/$(request.auth.uid)).data.lastBetAction == 'settle' &&
+            getAfter(/databases/$(database)/documents/gameWallets/$(request.auth.uid)).data.lastBetId == betId)
+        );
+      allow delete: if isValidId(betId) && isBootstrappedAdmin();
+    }
+
+    // VIP History (owner/admin read; admin/server write)
+    match /vipHistory/{recordId} {
+      allow get: if isValidId(recordId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(recordId) && isAdmin() && isValidVipHistory(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(recordId) && isAdmin() && isValidVipHistory(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // Referral Records (privacy-safe masked records; referrer/admin read; admin/server write)
+    match /referrals/{refId} {
+      allow get: if isValidId(refId) && (isAdmin() || (isSignedIn() && existing().referrerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.referrerId == request.auth.uid);
+      allow create: if isValidId(refId) && isAdmin() && isValidReferralRecord(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(refId) && isAdmin() && isValidReferralRecord(incoming()) &&
+        incoming().referrerId == existing().referrerId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(refId) && isAdmin();
+    }
+
+    // Immutable Admin Activity Audit Logs
+    match /adminAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isSignedIn() && isAdmin() &&
+        isValidAdminAuditLog(incoming()) &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

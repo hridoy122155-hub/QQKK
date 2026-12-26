@@ -1,0 +1,6 @@
+{
+  "name": "QQEE Mobile Prototype",
+  "description": "Interactive mobile-first frontend prototype featuring 22 screens, English and Bengali UI, popups, rewards, wallets, and simulated local state.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
